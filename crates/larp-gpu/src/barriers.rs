@@ -1109,6 +1109,20 @@ pub(crate) fn sync_on(list: &ID3D12GraphicsCommandList) -> windows::core::Result
     Ok(())
 }
 
+/// One `Barrier` call of a global compute UAV sync (`SYNC_COMPUTE_SHADING`
+/// -> `SYNC_COMPUTE_SHADING`, `ACCESS_UNORDERED_ACCESS` ->
+/// `ACCESS_UNORDERED_ACCESS`) into `list`.
+pub(crate) fn compute_uav_sync(list: &HostList) {
+    record(
+        &list.list7,
+        &[Global {
+            sync: [SYNC_COMPUTE_SHADING, SYNC_COMPUTE_SHADING],
+            access: [ACCESS_UNORDERED_ACCESS, ACCESS_UNORDERED_ACCESS],
+        }],
+        &[],
+    );
+}
+
 /// What `crate::barriers` keeps of a host list's draws and barrier calls
 /// (`crate::host::HostList::barrier_marks`), for the list numbered `id`
 /// ([`HostList::id`]): taken anew when the number is not the list's now.

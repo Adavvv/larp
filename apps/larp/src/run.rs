@@ -224,7 +224,13 @@ pub fn run(
     diagnostics();
     // Before any hook: it aims the title's instructions at moved arrays, and a detour's copy of some would not follow.
     crate::subrender::recording_threads(&hash, image.base());
-    bvh_builder(&image, &hash)?;
+    if std::env::var("LARP_HW_RT").as_deref() != Ok("0") {
+        bvh_builder(&image, &hash)?;
+    } else {
+        tracing::info!(
+            "ray tracing disabled (LARP_HW_RT=0; the ambient stand-in is active, LARP_AMBIENT=0 turns it off)"
+        );
+    }
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::audio_mix_unlock(&hash, image.base());
     crate::hooks::capacities(&hash, image.base());

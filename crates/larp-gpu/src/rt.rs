@@ -220,6 +220,33 @@ fn made() -> Option<&'static Ready> {
     READY.get().and_then(Option::as_ref)
 }
 
+/// Whether hardware ray tracing is currently active (BVH hooks active and the host GPU
+/// supports DXR 1.1; when `READY` is not yet initialized, checks the DXR tier once without
+/// creating or submitting a command list). Ported from MiniXS (GPL-3.0-or-later).
+pub(crate) fn active() -> bool {
+    if !crate::bvh::hooked() {
+        return false;
+    }
+    if let Some(ready) = READY.get() {
+        return ready.is_some();
+    }
+    static DXR_1_1: OnceLock<bool> = OnceLock::new();
+    *DXR_1_1.get_or_init(|| {
+        let Some(host) = host() else { return false };
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+        // SAFETY: a plain query into a struct of its size.
+        let asked = unsafe {
+            host.device.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS5,
+                (&raw mut options).cast(),
+                size_of_val(&options) as u32,
+            )
+        };
+        let tier = if asked.is_ok() { options.RaytracingTier.0 } else { 0 };
+        tier >= D3D12_RAYTRACING_TIER_1_1.0
+    })
+}
+
 fn make_ready() -> Option<Ready> {
     let _zone = larp_tracy::zone!("ray tracing: set-up");
     let host = host()?;
