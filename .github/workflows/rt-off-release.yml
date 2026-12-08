@@ -1,0 +1,85 @@
+name: RT-off release build
+
+# Builds larp.exe on a Windows runner and publishes it as a GitHub pre-release.
+# Runs when a tag like v2026.12.07-rt-off.1 is pushed, or by hand from the Actions tab.
+
+on:
+  push:
+    tags: ['v*-rt-off*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (created on the selected branch if it does not exist)'
+        required: true
+        default: 'v0.0.0-rt-off.manual'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rt-off-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build larp.exe and publish
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release -p larp
+
+      - name: Package larp.exe and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\larp.exe dist\larp.exe
+          $hash = (Get-FileHash dist\larp.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  larp.exe" | Set-Content -Encoding ascii dist\larp.exe.sha256
+          Write-Host "larp.exe SHA-256: $hash"
+          "HASH=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Write release notes
+        shell: pwsh
+        run: |
+          $notes = @"
+          **Pre-release. Built by CI from source that its author could not compile or run beforehand: it is untested on real hardware.**
+
+          ``larp.exe`` with the ray-tracing-off fallback, for GPUs without hardware ray tracing (for example GTX 16 series).
+
+          - Set ``LARP_HW_RT=0`` before launching to leave host ray tracing off. The ambient stand-in then lights the scene
+            (``LARP_AMBIENT=0`` turns the stand-in off). Without ``LARP_HW_RT=0`` this behaves like the base build.
+          - Drop-in for a CNF-Larp ``bin\`` folder: keep the old file as ``larp-original.exe`` and copy this ``larp.exe`` in.
+            CNF's ``launch.ps1`` clears every ``LARP_*`` variable, so set ``LARP_HW_RT`` inside it, after that line.
+          - Not in this build: CNF-Larp's ``LARP_OWNED`` (add-on ownership) and ``LARP_MNK_BINDINGS`` (its bindings.ini layout).
+          - Check the download: SHA-256 of ``larp.exe`` is ``$env:HASH`` (also in ``larp.exe.sha256``).
+
+          Built from commit ``${{ github.sha }}`` (GPL-3.0-or-later; source is this tag's source archive).
+          The fallback is ported from MiniXS; credits are kept in ``crates/larp-gpu/src/ambient.rs``.
+          "@
+          $notes | Set-Content -Encoding utf8 notes.md
+
+      - name: Publish pre-release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:TAG" dist\larp.exe dist\larp.exe.sha256 `
+            --repo "${{ github.repository }}" `
+            --target "${{ github.sha }}" `
+            --prerelease `
+            --title "larp with RT-off fallback ($env:TAG)" `
+            --notes-file notes.md
